@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Validate SKILL.md frontmatter
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          skill_md = pathlib.Path("skills/exo-brain/SKILL.md")
+          text = skill_md.read_text(encoding="utf-8")
+          m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
+          assert m, "SKILL.md must begin with YAML frontmatter"
+          fm = m.group(1)
+          name_m = re.search(r"^name:\s*([a-z0-9-]+)\s*$", fm, re.M)
+          assert name_m, "SKILL.md frontmatter must include a lowercase hyphenated name"
+          assert name_m.group(1) == skill_md.parent.name, (
+              f"Skill name {name_m.group(1)!r} must match folder name {skill_md.parent.name!r}"
+          )
+          assert "description:" in fm, "SKILL.md frontmatter must include description"
+          lines = text.splitlines()
+          assert len(lines) <= 450, f"SKILL.md is too long ({len(lines)} lines); keep it concise"
+          print(f"OK: {skill_md} ({len(lines)} lines, name={name_m.group(1)})")
+          PY
+
+      - name: Smoke test CLI scripts
+        run: |
+          TMPDIR="$(mktemp -d)"
+          python3 skills/exo-brain/scripts/init_vault.py \
+            --mode dual \
+            --work-dir "$TMPDIR/work-kb" \
+            --personal-dir "$TMPDIR/personal-notes" \
+            --lang en
+          python3 skills/exo-brain/scripts/lint_vault.py \
+            --vault "$TMPDIR/work-kb" \
+            --vault "$TMPDIR/personal-notes" \
+            --strict
+          rm -rf "$TMPDIR"
